@@ -7,9 +7,6 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '@/components/ui/Table'
 import { TextField } from '@/components/ui/TextField'
-import { getSession } from '@/lib/session'
-import { NAV_ITEMS } from '@/layouts/navigation'
-import { PlaceholderPage } from '@/layouts/PlaceholderPage'
 import { extraerMensajeError } from '../api/direcciones.api'
 import { useDirecciones } from '../api/direcciones.queries'
 import { DireccionFormDialog } from './DireccionFormDialog'
@@ -18,7 +15,6 @@ import type { Direccion } from '../types'
 const SIN_DIRECCIONES: Direccion[] = []
 
 export function DireccionesPage() {
-  const session = getSession()
   const direcciones = useDirecciones()
   const [busqueda, setBusqueda] = useState('')
   const [direccionEditando, setDireccionEditando] = useState<Direccion | null>(null)
@@ -32,11 +28,6 @@ export function DireccionesPage() {
         .includes(texto),
     )
   }, [busqueda, lista])
-
-  if (session?.tipoEmpresa !== 'Contratante') {
-    const item = NAV_ITEMS.find((navItem) => navItem.path === '/direcciones')
-    return item ? <PlaceholderPage item={item} /> : null
-  }
 
   const abrirCrear = () => {
     setDireccionEditando(null)

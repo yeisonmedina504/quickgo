@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } fro
 import { useMonedas, useTiposVehiculo } from '@/features/subastas/api/subastas.queries'
 import { listarRoles } from '@/features/usuarios/api/usuarios.api'
 import { ApiError } from '@/lib/http'
-import { getSession } from '@/lib/session'
+import { usePermisos } from '@/lib/permisos'
 import { useCiudades, useDepartamentos, usePaises, useResumenGeografia } from '../api/catalogos.queries'
 
 interface TablaCatalogoProps<T> {
@@ -68,11 +68,11 @@ export function CatalogosPage() {
   const paises = usePaises()
   const paisSeleccionadoId = paisId || paises.data?.[0]?.id || ''
   const geografia = useResumenGeografia(paisSeleccionadoId)
-  const departamentos = useDepartamentos(paisId)
+  const departamentos = useDepartamentos(paisSeleccionadoId)
   const ciudades = useCiudades(departamentoId)
   const monedas = useMonedas()
   const tipos = useTiposVehiculo()
-  const esAdmin = getSession()?.rol === 'Admin'
+  const esAdmin = usePermisos().can('catalogos.administrar')
   const roles = useQuery({
     queryKey: ['catalogos', 'roles'],
     queryFn: listarRoles,
@@ -106,7 +106,7 @@ export function CatalogosPage() {
               label="Departamento"
               placeholder="Selecciona un departamento"
               value={departamentoId}
-              disabled={!paisId || !departamentos.data?.length}
+              disabled={!paisSeleccionadoId || !departamentos.data?.length}
               onChange={(event) => setDepartamentoId(event.target.value)}
             >
               {departamentos.data?.map((departamento) => (
@@ -151,7 +151,7 @@ export function CatalogosPage() {
           <TablaCatalogo
             titulo="Departamentos del país"
             resultado={departamentos}
-            indicacion={paisId ? undefined : 'Selecciona un país.'}
+            indicacion={paisSeleccionadoId ? undefined : 'Selecciona un país.'}
             columnas={['Departamento']}
             clave={(departamento) => departamento.id}
             celdas={(departamento) => [departamento.nombre]}

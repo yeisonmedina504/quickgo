@@ -66,7 +66,7 @@ public class EnvioService
         if (!TryEmpresa(out var empresaId)) return Resultado<List<EnvioResponse>>.NoAutenticado("Token inválido", "El token no tiene una empresa.");
         if (f.Desde.HasValue && f.Hasta.HasValue && f.Desde > f.Hasta)
             return Resultado<List<EnvioResponse>>.Invalido("Desde", "Desde no puede ser mayor que Hasta.");
-        if (_tenant.Rol == Roles.Contratante)
+        if (_tenant.TipoEmpresa == nameof(TipoEmpresa.Contratante))
         {
             var enviosContratante = await _repo.ListarParaContratanteAsync(empresaId, f.Estado, f.Desde, f.Hasta, ct);
             var respuestaContratante = new List<EnvioResponse>(enviosContratante.Count);
@@ -84,7 +84,7 @@ public class EnvioService
     public async Task<Resultado<EnvioDetalleResponse>> ObtenerAsync(Guid id, CancellationToken ct)
     {
         if (!TryEmpresa(out var empresaId)) return Resultado<EnvioDetalleResponse>.NoAutenticado("Token inválido", "El token no tiene una empresa.");
-        var envio = _tenant.Rol == Roles.Contratante
+        var envio = _tenant.TipoEmpresa == nameof(TipoEmpresa.Contratante)
             ? await _repo.GetByIdParaContratanteAsync(empresaId, id, ct)
             : await _repo.GetByIdAsync(empresaId, id, ct);
         if (envio is null) return NoEncontrado<EnvioDetalleResponse>();
@@ -259,7 +259,7 @@ public class EnvioService
     public async Task<Resultado<List<SeguimientoResponse>>> ListarSeguimientoAsync(Guid envioId, CancellationToken ct)
     {
         if (!TryEmpresa(out var empresaId)) return Resultado<List<SeguimientoResponse>>.NoAutenticado("Token inválido", "El token no tiene una empresa.");
-        var envio = _tenant.Rol == Roles.Contratante
+        var envio = _tenant.TipoEmpresa == nameof(TipoEmpresa.Contratante)
             ? await _repo.GetByIdParaContratanteAsync(empresaId, envioId, ct)
             : await _repo.GetByIdAsync(empresaId, envioId, ct);
         if (envio is null) return NoEncontrado<List<SeguimientoResponse>>();
@@ -269,7 +269,7 @@ public class EnvioService
             var conductorId = await ResolverConductorIdAsync(empresaId, ct);
             if (conductorId == Guid.Empty || envio.ConductorId != conductorId) return NoEncontrado<List<SeguimientoResponse>>();
         }
-        var empresaSeguimiento = _tenant.Rol == Roles.Contratante ? envio.EmpresaId : empresaId;
+        var empresaSeguimiento = _tenant.TipoEmpresa == nameof(TipoEmpresa.Contratante) ? envio.EmpresaId : empresaId;
         var list = await _repo.ListarSeguimientoAsync(empresaSeguimiento, envioId, ct);
         return Resultado<List<SeguimientoResponse>>.Ok(list.Select(ToSeg).ToList());
     }
@@ -277,7 +277,7 @@ public class EnvioService
     public async Task<Resultado<SeguimientoResponse>> UltimoSeguimientoAsync(Guid envioId, CancellationToken ct)
     {
         if (!TryEmpresa(out var empresaId)) return Resultado<SeguimientoResponse>.NoAutenticado("Token inválido", "El token no tiene una empresa.");
-        var envio = _tenant.Rol == Roles.Contratante
+        var envio = _tenant.TipoEmpresa == nameof(TipoEmpresa.Contratante)
             ? await _repo.GetByIdParaContratanteAsync(empresaId, envioId, ct)
             : await _repo.GetByIdAsync(empresaId, envioId, ct);
         if (envio is null) return NoEncontrado<SeguimientoResponse>();
@@ -287,7 +287,7 @@ public class EnvioService
             var conductorId = await ResolverConductorIdAsync(empresaId, ct);
             if (conductorId == Guid.Empty || envio.ConductorId != conductorId) return NoEncontrado<SeguimientoResponse>();
         }
-        var empresaSeguimiento = _tenant.Rol == Roles.Contratante ? envio.EmpresaId : empresaId;
+        var empresaSeguimiento = _tenant.TipoEmpresa == nameof(TipoEmpresa.Contratante) ? envio.EmpresaId : empresaId;
         var seg = await _repo.GetUltimoSeguimientoAsync(empresaSeguimiento, envioId, ct);
         if (seg is null) return Resultado<SeguimientoResponse>.NoEncontrado("No encontrado", "El envío no tiene seguimiento.");
         return Resultado<SeguimientoResponse>.Ok(ToSeg(seg));
@@ -314,32 +314,33 @@ public class EnvioService
         _ => false
     };
 
-    private async Task<EnvioResponse> MapAsync(Envio e, CancellationToken ct)
+    private async Task<EnvioResponse> MapAsync(Envio e, CancellationToken ct) =>
+        (await MapConDatosAsync(e, ct)).Respuesta;
+
+    private async Task<(EnvioResponse Respuesta, DatosEnvioRelacionados? Datos)> MapConDatosAsync(Envio e, CancellationToken ct)
     {
-        var empresaDatos = _tenant.Rol == Roles.Contratante ? e.EmpresaId : _tenant.EmpresaId!.Value;
-        var cliente = await _repo.GetClienteAsync(empresaDatos, e.ClienteId, ct);
-        var origen = await _repo.GetDireccionAsync(empresaDatos, e.OrigenDireccionId, ct);
-        var destino = await _repo.GetDireccionAsync(empresaDatos, e.DestinoDireccionId, ct);
-        var vehiculo = e.VehiculoId.HasValue ? await _repo.GetVehiculoAsync(empresaDatos, e.VehiculoId.Value, ct) : null;
-        var conductor = e.ConductorId.HasValue ? await _repo.GetConductorAsync(empresaDatos, e.ConductorId.Value, ct) : null;
-        return new EnvioResponse
+        // Los datos relacionados se resuelven desde el envío ya autorizado y su empresa dueña.
+        var datos = await _repo.GetDatosRelacionadosAsync(e.EmpresaId, e.Id, ct);
+        var cliente = datos?.Cliente;
+        var origen = datos?.Origen;
+        var destino = datos?.Destino;
+        var vehiculo = datos?.Vehiculo;
+        var conductor = datos?.Conductor;
+        var respuesta = new EnvioResponse
         {
-            Id = e.Id, ClienteId = e.ClienteId, ClienteNombre = NombreCliente(cliente),
+            Id = e.Id, ClienteId = e.ClienteId, ClienteNombre = cliente?.NombreCompleto ?? "",
             SubastaId = e.SubastaId, OrigenDireccionId = e.OrigenDireccionId, DestinoDireccionId = e.DestinoDireccionId,
             OrigenTexto = ToDir(origen).Texto, DestinoTexto = ToDir(destino).Texto,
             VehiculoId = e.VehiculoId, ConductorId = e.ConductorId, TipoServicio = e.TipoServicio, Estado = e.Estado,
             PesoKg = e.PesoKg, VolumenM3 = e.VolumenM3, FechaProgramada = e.FechaProgramada, Tarifa = e.Tarifa, CostoExterno = e.CostoExterno,
             VehiculoPlaca = vehiculo?.Placa, ConductorNombre = conductor?.Usuario?.NombreCompleto
         };
+        return (respuesta, datos);
     }
 
     private async Task<EnvioDetalleResponse> MapDetalleAsync(Envio e, CancellationToken ct)
     {
-        var baseResp = await MapAsync(e, ct);
-        var empresaDatos = _tenant.Rol == Roles.Contratante ? e.EmpresaId : _tenant.EmpresaId!.Value;
-        var origen = await _repo.GetDireccionAsync(empresaDatos, e.OrigenDireccionId, ct);
-        var destino = await _repo.GetDireccionAsync(empresaDatos, e.DestinoDireccionId, ct);
-        // Vehículo y conductor ya vienen resueltos en baseResp (MapAsync).
+        var (baseResp, datos) = await MapConDatosAsync(e, ct);
         return new EnvioDetalleResponse
         {
             Id = baseResp.Id, ClienteId = baseResp.ClienteId, ClienteNombre = baseResp.ClienteNombre, SubastaId = baseResp.SubastaId,
@@ -348,11 +349,10 @@ public class EnvioService
             VehiculoId = baseResp.VehiculoId, ConductorId = baseResp.ConductorId, TipoServicio = baseResp.TipoServicio, Estado = baseResp.Estado,
             PesoKg = baseResp.PesoKg, VolumenM3 = baseResp.VolumenM3, FechaProgramada = baseResp.FechaProgramada, Tarifa = baseResp.Tarifa, CostoExterno = baseResp.CostoExterno,
             VehiculoPlaca = baseResp.VehiculoPlaca, ConductorNombre = baseResp.ConductorNombre,
-            Origen = ToDir(origen), Destino = ToDir(destino)
+            Origen = ToDir(datos?.Origen), Destino = ToDir(datos?.Destino)
         };
     }
 
-    private static string NombreCliente(Cliente? c) => c is null ? "" : string.Join(" ", new[] { c.PrimerNombre, c.SegundoNombre, c.PrimerApellido, c.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s)));
     private static DireccionResumenResponse ToDir(Direccion? d) => d is null ? new() : new()
     {
         Id = d.Id, Lat = d.Lat, Lng = d.Lng,

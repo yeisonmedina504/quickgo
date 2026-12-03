@@ -2,7 +2,7 @@ import { CircleCheck, FileWarning, Gavel, Navigation, Package, Truck } from 'luc
 import { useEnvios } from '@/features/envios/api/envios.queries'
 import { useSubastasAbiertas } from '@/features/subastas/api/subastas.queries'
 import { useDocumentosPorVencer, useVehiculos } from '@/features/vehiculos/api/vehiculos.queries'
-import { hasRole } from '@/lib/roles'
+import { usePermisos } from '@/lib/permisos'
 import {
   cierranHoy,
   enviosActivosOrdenados,
@@ -18,8 +18,9 @@ import { EnviosActivosTable } from './EnviosActivosTable'
 import { KpiCard } from './KpiCard'
 import { SubastasPorCerrar } from './SubastasPorCerrar'
 
-export function TransportistaDashboard({ rol }: { rol: string }) {
-  const gestiona = hasRole(rol, ['Admin', 'Despachador'])
+export function TransportistaDashboard() {
+  const { can } = usePermisos()
+  const gestiona = can('flota.gestionar')
 
   const envios = useEnvios()
   const subastas = useSubastasAbiertas(gestiona)
@@ -87,14 +88,14 @@ export function TransportistaDashboard({ rol }: { rol: string }) {
 
   return (
     <>
-      <section aria-label="Indicadores" className={gestiona ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-4' : 'grid gap-4 sm:grid-cols-3'}>
+      <section aria-label="Indicadores" aria-busy={kpis.some((kpi) => kpi.isLoading)} className={gestiona ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-4' : 'grid gap-4 sm:grid-cols-3'}>
         {kpis.map((kpi) => (
           <KpiCard key={kpi.label} {...kpi} />
         ))}
       </section>
 
       <div className={gestiona ? 'grid items-start gap-6 xl:grid-cols-3' : 'grid gap-6'}>
-        <div className={gestiona ? 'xl:col-span-2' : undefined}>
+        <div className={gestiona ? 'min-w-0 xl:col-span-2' : 'min-w-0'}>
           <EnviosActivosTable
             envios={enviosActivosOrdenados(envios.data ?? [])}
             isLoading={envios.isPending}
